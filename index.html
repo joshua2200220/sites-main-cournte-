@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Main courante – Sécurité</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial;background:#f2f2f2;padding:10px}
+.box{background:#fff;padding:20px;border-radius:10px;max-width:420px;margin:20px auto}
+h2,h3{text-align:center}
+input,select,textarea,button{
+  width:100%;padding:10px;margin:5px 0;
+  border-radius:6px;border:1px solid #ccc;font-size:16px
+}
+button{background:#007bff;color:#fff;border:none;cursor:pointer}
+button:hover{opacity:.9}
+.hidden{display:none}
+.relative{position:relative}
+.eye{position:absolute;right:10px;top:50%;transform:translateY(-50%);cursor:pointer}
+.incident{border:1px solid #ccc;padding:8px;margin:8px 0;border-radius:6px}
+img{max-width:100%;border-radius:6px;margin-top:5px}
+#preview{display:none}
+.admin{background:#ffeeba;padding:10px;border-radius:6px;margin-bottom:10px}
+#codeBox{background:#111;color:#0f0;padding:10px;max-height:300px;overflow:auto}
+.label-admin{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:14px}
+.agent-line{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.agent-line button{width:auto;padding:5px;margin-left:5px;font-size:14px;background:#198754}
+.agent-line button.red{background:#dc3545}
+.agent-line button.edit{background:#ffc107;color:#000}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div class="box" id="loginBox">
+  <h2>Connexion</h2>
+  <input id="loginUser" placeholder="Identifiant">
+  <div class="relative">
+    <input id="loginPass" type="password" placeholder="Mot de passe" style="padding-right:40px">
+    <span class="eye" onclick="togglePass()">👁️</span>
+  </div>
+  <button onclick="login()">Connexion</button>
+  <div id="loginError" style="color:red"></div>
+</div>
+
+<!-- APP -->
+<div class="box hidden" id="app">
+
+<!-- ADMIN -->
+<div class="admin hidden" id="adminBox">
+  <h3>Mode administrateur</h3>
+
+  <input id="newAgentId" placeholder="Identifiant agent">
+  <input id="newAgentPass" placeholder="Mot de passe agent">
+
+  <!-- TEXTE EXPLICATIF AJOUTÉ -->
+  <label class="label-admin">
+    <input type="checkbox" id="newAgentAdmin">
+    Donner les droits administrateur à cet agent
+  </label>
+
+  <button onclick="addAgent()">Créer l’agent</button>
+  <div id="agentList"></div>
+
+  <button onclick="toggleCode()">Voir le code du site</button>
+  <pre id="codeBox" class="hidden"></pre>
+</div>
+
+<h3>Main courante</h3>
+<form id="incidentForm">
+  <label>Date et heure de l’événement</label>
+  <input type="datetime-local" id="incidentDate" required>
+
+  <label>Type</label>
+  <select id="type">
+    <option>Observation</option>
+    <option>Contrôle</option>
+    <option>Incident</option>
+    <option>Autre</option>
+  </select>
+
+  <textarea id="note" placeholder="Description / note"></textarea>
+
+  <label>📁 Photo depuis la galerie</label>
+  <input type="file" id="photoGallery" accept="image/*">
+
+  <label>📷 Photo avec la caméra</label>
+  <input type="file" id="photoCamera" accept="image/*" capture="environment">
+
+  <img id="preview">
+
+  <button>Enregistrer</button>
+</form>
+
+<h3>Historique</h3>
+<div id="list"></div>
+
+<button onclick="logout()">Déconnexion</button>
+</div>
+
+<script>
+// ===== INIT =====
+let agents = JSON.parse(localStorage.getItem("agents")) || [];
+if(!agents.find(a=>a.id==="Admin")){
+  agents.push({id:"Admin",pass:"250825",admin:true});
+  localStorage.setItem("agents",JSON.stringify(agents));
+}
+let incidents = JSON.parse(localStorage.getItem("incidents")) || [];
+let currentUser=null,isAdmin=false,editIndex=-1;
+
+// ===== LOGIN =====
+function togglePass(){
+  loginPass.type = loginPass.type==="password"?"text":"password";
+}
+function login(){
+  const u=loginUser.value,p=loginPass.value;
+  const a=agents.find(x=>x.id===u&&x.pass===p);
+  if(!a){loginError.textContent="Identifiants incorrects";return;}
+  currentUser=u;isAdmin=a.admin;
+  loginBox.classList.add("hidden");
+  app.classList.remove("hidden");
+  if(isAdmin){adminBox.classList.remove("hidden");renderAgents();}
+  renderIncidents();
+}
+function logout(){location.reload();}
+
+// ===== ADMIN =====
+function addAgent(){
+  if(agents.find(a=>a.id===newAgentId.value))return alert("Agent déjà existant");
+  agents.push({
+    id:newAgentId.value,
+    pass:newAgentPass.value,
+    admin:newAgentAdmin.checked
+  });
+  localStorage.setItem("agents",JSON.stringify(agents));
+  newAgentId.value=newAgentPass.value="";
+  newAgentAdmin.checked=false;
+  renderAgents();
+}
+function renderAgents(){
+  agentList.innerHTML="";
+  agents.forEach((a,i)=>{
+    // ligne agent avec bouton modifier mdp
+    agentList.innerHTML+=`
+      <div class="agent-line">
+        <span>${a.id} ${a.admin?"(Admin)":""}</span>
+        <div>
+          <button class="edit" onclick="changePassword(${i})">Modifier mdp</button>
+          <button class="red" onclick="delAgent(${i})">❌</button>
+        </div>
+      </div>
+    `;
+  });
+}
+function delAgent(i){
+  if(confirm("Supprimer cet agent ?")){
+    agents.splice(i,1);
+    localStorage.setItem("agents",JSON.stringify(agents));
+    renderAgents();
+  }
+}
+// ===== MODIFIER LE MOT DE PASSE =====
+function changePassword(i){
+  const newPass = prompt("Entrez le nouveau mot de passe pour "+agents[i].id);
+  if(newPass){
+    agents[i].pass=newPass;
+    localStorage.setItem("agents",JSON.stringify(agents));
+    alert("Mot de passe modifié !");
+  }
+}
+function toggleCode(){
+  codeBox.textContent=document.documentElement.outerHTML;
+  codeBox.classList.toggle("hidden");
+}
+
+// ===== PHOTO PREVIEW =====
+photoGallery.onchange=photoCamera.onchange=()=>{
+  const f=photoCamera.files[0]||photoGallery.files[0];
+  if(!f)return;
+  const r=new FileReader();
+  r.onload=e=>{preview.src=e.target.result;preview.style.display="block";}
+  r.readAsDataURL(f);
+};
+
+// ===== SAVE / EDIT =====
+incidentForm.onsubmit=e=>{
+  e.preventDefault();
+  const f=photoCamera.files[0]||photoGallery.files[0];
+  if(f){
+    const r=new FileReader();
+    r.onload=e=>saveIncident(e.target.result);
+    r.readAsDataURL(f);
+  }else{
+    saveIncident(editIndex>=0?incidents[editIndex].img:"");
+  }
+};
+function saveIncident(img){
+  const obj={
+    user:currentUser,
+    date:incidentDate.value,
+    type:type.value,
+    note:note.value,
+    img
+  };
+  if(editIndex>=0){incidents[editIndex]=obj;editIndex=-1;}
+  else incidents.push(obj);
+
+  localStorage.setItem("incidents",JSON.stringify(incidents));
+  incidentForm.reset();preview.style.display="none";
+  renderIncidents();
+}
+
+// ===== DISPLAY =====
+function renderIncidents(){
+  list.innerHTML="";
+  incidents.filter(i=>isAdmin||i.user===currentUser)
+  .forEach((i,n)=>{
+    list.innerHTML+=`
+    <div class="incident">
+      <b>${i.type}</b> – ${i.user}<br>
+      ${i.date}<br>${i.note}<br>
+      ${i.img?`<img src="${i.img}">`:""}
+      <button onclick="editIncident(${n})">✏️ Modifier</button>
+      <button onclick="delIncident(${n})">❌ Supprimer</button>
+    </div>`;
+  });
+}
+function editIncident(i){
+  const x=incidents[i];
+  incidentDate.value=x.date;
+  type.value=x.type;
+  note.value=x.note;
+  if(x.img){preview.src=x.img;preview.style.display="block";}
+  editIndex=i;
+}
+function delIncident(i){
+  if(confirm("Supprimer ?")){
+    incidents.splice(i,1);
+    localStorage.setItem("incidents",JSON.stringify(incidents));
+    renderIncidents();
+  }
+}
+</script>
+</body>
+</html>
